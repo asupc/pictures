@@ -69,6 +69,55 @@ fn create_engine() -> Result<OcrEngine, String> {
     Err("系统未安装可用的 OCR 识别语言（请在 Windows 设置中安装中文或英文 OCR 语言功能）".into())
 }
 
+/// 是否为中文汉字或中文标点
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0x20000..=0x2FA1F
+            | 0x3000..=0x303F
+            | 0xFF00..=0xFFEF
+    )
+}
+
+fn is_ocr_space(c: char) -> bool {
+    c == ' ' || c == '\u{3000}' || c == '\u{00A0}'
+}
+
+/// WinRT OCR 会在中文汉字之间插入空格（如「图 片 文 字」），
+/// 仅移除夹在两个中文字符/中文标点之间的空白，保留中英文、数字之间的空格
+fn normalize_cjk_spaces(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if is_ocr_space(chars[i]) {
+            let mut j = i + 1;
+            while j < chars.len() && is_ocr_space(chars[j]) {
+                j += 1;
+            }
+            let prev = out.chars().last();
+            let next = chars.get(j).copied();
+            if let (Some(p), Some(n)) = (prev, next) {
+                if is_cjk_char(p) && is_cjk_char(n) {
+                    i = j;
+                    continue;
+                }
+            }
+            for c in &chars[i..j] {
+                out.push(*c);
+            }
+            i = j;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 fn recognize_with_engine(
     factory: &windows::Win32::Graphics::Imaging::IWICImagingFactory,
     engine: &OcrEngine,
@@ -122,7 +171,7 @@ fn recognize_with_engine(
                     }
                 }
             }
-            lines.push(text.to_string());
+            lines.push(normalize_cjk_spaces(&text.to_string()));
             if min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite() {
                 boxes.push([min_x * sx, min_y * sy, max_x * sx, max_y * sy]);
             } else {
