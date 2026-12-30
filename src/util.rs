@@ -119,6 +119,17 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
+/// 短字节数格式（用于左下角状态胶囊，如 `8.42 MB`）
+pub fn format_size_short(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{} B", bytes)
+    }
+}
+
 /// 将 SystemTime 格式化为本地时间 `YYYY-MM-DD HH:MM:SS`
 pub fn format_local_time(t: SystemTime) -> String {
     let dur = t.duration_since(UNIX_EPOCH).unwrap_or_default();

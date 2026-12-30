@@ -148,6 +148,18 @@ fn delete_tree(subkey: &str) {
     }
 }
 
+/// 判断 Pictures 的 ProgID 是否已注册到当前用户（HKCU）
+pub fn is_registered() -> bool {
+    if let Some(k) = open_key(&format!(r"Software\Classes\{}", PROGID), KEY_READ) {
+        unsafe {
+            let _ = RegCloseKey(k);
+        }
+        true
+    } else {
+        false
+    }
+}
+
 /// 刷新系统关联缓存
 pub fn notify_assoc_changed() {
     unsafe {
@@ -277,6 +289,10 @@ pub struct Settings {
     pub auto_ocr: bool,
     /// 勾选的文件关联扩展名（不含点）
     pub exts: Vec<String>,
+    /// 右侧面板宽度（逻辑像素）
+    pub panel_width: u32,
+    /// 右侧面板当前页签："info" | "ocr"
+    pub panel_tab: String,
 }
 
 fn query_sz(hkey: HKEY, name: &str) -> Option<String> {
@@ -339,6 +355,8 @@ pub fn load_settings(default_exts: &[String]) -> Settings {
     let mut s = Settings {
         auto_ocr: true,
         exts: default_exts.to_vec(),
+        panel_width: 312,
+        panel_tab: "info".to_string(),
     };
     if let Some(k) = open_key(r"Software\Pictures", KEY_READ) {
         if let Some(v) = query_dword(k, "AutoOcr") {
@@ -348,6 +366,16 @@ pub fn load_settings(default_exts: &[String]) -> Settings {
             let parsed = parse_ext_list(&list, default_exts);
             if !parsed.is_empty() {
                 s.exts = parsed;
+            }
+        }
+        if let Some(v) = query_dword(k, "PanelWidth") {
+            if v >= 120 {
+                s.panel_width = v;
+            }
+        }
+        if let Some(t) = query_sz(k, "PanelTab") {
+            if t == "info" || t == "ocr" {
+                s.panel_tab = t;
             }
         }
         unsafe {
@@ -364,6 +392,10 @@ pub fn save_settings(s: &Settings) {
         let res = set_value(k, Some("AutoOcr"), REG_DWORD, bytes);
         let _ = res;
         let _ = set_sz(k, Some("Extensions"), &s.exts.join(","));
+        let pw = s.panel_width;
+        let pw_bytes = unsafe { std::slice::from_raw_parts(&pw as *const u32 as *const u8, 4) };
+        let _ = set_value(k, Some("PanelWidth"), REG_DWORD, pw_bytes);
+        let _ = set_sz(k, Some("PanelTab"), &s.panel_tab);
         unsafe {
             let _ = RegCloseKey(k);
         }
